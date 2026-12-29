@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>PRIME AI — Auto Prediction</title>
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700;900&family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #05070d; --panel: rgba(14,19,32,0.82); --border: rgba(255,255,255,0.12);
+      --text: #f3f7ff; --muted: #8a99b8; --cyan: #00f5d4; --violet: #7b61ff;
+      --win: #00ff88; --loss: #ff2a55; --gold: #ffd166;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { min-height: 100vh; background: var(--bg); color: var(--text); font-family: 'Plus Jakarta Sans', sans-serif; overflow-x: hidden; }
+    body.locked { overflow: hidden; height: 100vh; }
+    body.locked .app { filter: blur(9px); pointer-events: none; user-select: none; }
+
+    .aurora {
+      position: fixed; inset: -25%; z-index: -1; filter: blur(50px);
+      background: radial-gradient(circle at 20% 25%, rgba(0,245,212,0.18), transparent 40%),
+                  radial-gradient(circle at 80% 20%, rgba(123,97,255,0.22), transparent 42%);
+      animation: drift 12s ease-in-out infinite alternate;
+    }
+    @keyframes drift { to { transform: translate(3%, -2%) scale(1.06); } }
+
+    /* Hard Warning Lock Screen */
+    .lock-screen {
+      position: fixed; inset: 0; z-index: 9999;
+      background: rgba(5,7,13,0.92); backdrop-filter: blur(18px);
+      display: flex; align-items: center; justify-content: center; padding: 20px;
+    }
+    .lock-screen.hidden { display: none; }
+    .lock-box {
+      width: 100%; max-width: 420px; padding: 28px 22px; border-radius: 24px; text-align: center;
+      background: rgba(20,14,28,0.96); border: 1.5px solid rgba(255,42,85,0.7);
+      box-shadow: 0 0 50px rgba(255,42,85,0.25); animation: pop 0.35s ease;
+    }
+    @keyframes pop { from { transform: scale(0.92); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+    .lock-box h2 { font-family: 'Orbitron', sans-serif; color: #ff6b88; font-size: 1.15rem; margin: 10px 0; }
+    .lock-box p { color: #dce6fa; font-size: 0.9rem; line-height: 1.55; margin-bottom: 18px; }
+    .lock-box .note { font-size: 0.78rem; color: var(--gold); background: rgba(255,209,102,0.1); padding: 10px; border-radius: 12px; margin-bottom: 16px; }
+    .lock-box button {
+      width: 100%; padding: 13px; border-radius: 14px; border: none; font-weight: 800; cursor: pointer; margin-bottom: 8px;
+      background: linear-gradient(135deg, #ff2a55, #ff6b88); color: #fff; font-size: 0.92rem;
+    }
+    .lock-box .ghost { background: rgba(255,255,255,0.08); border: 1px solid var(--border); }
+
+    /* FX */
+    #fxCanvas { position: fixed; inset: 0; pointer-events: none; z-index: 90; }
+    .banner {
+      position: fixed; top: 20px; left: 50%; transform: translate(-50%, -120px); z-index: 95;
+      padding: 12px 24px; border-radius: 999px; font-family: 'Orbitron', sans-serif; font-weight: 900;
+      transition: transform 0.35s ease; pointer-events: none;
+    }
+    .banner.show { transform: translate(-50%, 0); }
+    .banner.win { background: rgba(0,255,136,0.2); border: 1px solid var(--win); color: var(--win); }
+    .banner.loss { background: rgba(255,42,85,0.22); border: 1px solid var(--loss); color: #ff7592; }
+    body.shake { animation: shake 0.4s; }
+    @keyframes shake { 25%{transform:translateX(-7px)} 50%{transform:translateX(7px)} 75%{transform:translateX(-4px)} }
+
+    /* App */
+    .app { max-width: 920px; margin: 0 auto; padding: 20px 16px 40px; }
+    .glass { background: var(--panel); border: 1px solid var(--border); border-radius: 20px; backdrop-filter: blur(16px); }
+    .top { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; padding: 16px 20px; margin-bottom: 14px; }
+    .title { font-family: 'Orbitron', sans-serif; font-size: 1.1rem; }
+    .stats { display: grid; grid-template-columns: repeat(4,1fr); gap: 10px; margin-bottom: 14px; }
+    .stat { padding: 14px; text-align: center; }
+    .stat b { display: block; font-family: 'Orbitron', sans-serif; font-size: 1.5rem; margin-top: 4px; }
+    .win { color: var(--win); } .loss { color: var(--loss); } .gold { color: var(--gold); }
+
+    .stage { padding: 26px; margin-bottom: 14px; display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-items: center; }
+    .ring {
+      width: 195px; height: 195px; margin: 0 auto; border-radius: 50%; position: relative;
+      border: 2px solid rgba(0,245,212,0.35); display: grid; place-items: center;
+      background: radial-gradient(circle, rgba(0,245,212,0.1), transparent 70%);
+    }
+    .ring.scan::after {
+      content: ""; position: absolute; inset: 0; border-radius: 50%;
+      background: conic-gradient(transparent, rgba(0,245,212,0.5), transparent 120deg);
+      animation: spin 1.8s linear infinite;
+      -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 7px), #000 calc(100% - 5px));
+      mask: radial-gradient(farthest-side, transparent calc(100% - 7px), #000 calc(100% - 5px));
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .pred { font-family: 'Orbitron', sans-serif; font-size: 2.5rem; font-weight: 900; color: var(--cyan); transition: transform 0.3s; }
+    .pred.small { color: #c77dff; }
+    .pred.pop { transform: scale(1.2); }
+
+    .controls { display: flex; flex-wrap: wrap; gap: 10px; padding: 14px; margin-bottom: 14px; }
+    select, button { padding: 11px 15px; border-radius: 12px; border: 1px solid var(--border); font-weight: 700; cursor: pointer; }
+    select { background: #0c1220; color: var(--text); }
+    .btn-go { background: linear-gradient(135deg, var(--cyan), #38bdf8); color: #041018; flex: 1; }
+    .btn-stop { background: var(--loss); color: #fff; flex: 1; }
+    .btn-dark { background: rgba(255,255,255,0.07); color: var(--text); }
+    .logs { padding: 16px; display: flex; flex-direction: column; gap: 8px; max-height: 240px; overflow-y: auto; }
+    .row { display: flex; justify-content: space-between; padding: 10px 12px; border-radius: 12px; background: rgba(255,255,255,0.04); font-size: 0.85rem; }
+    @media (max-width: 720px) { .stats { grid-template-columns: repeat(2,1fr); } .stage { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body class="locked">
+  <div class="aurora"></div>
+  <canvas id="fxCanvas"></canvas>
+  <div id="banner" class="banner"></div>
+
+  <!-- HARD LOCK: Bina permission ke aage nahi ja sakta -->
+  <div id="lockScreen" class="lock-screen">
+    <div class="lock-box">
+      <div style="font-size:2.4rem;">⚠️</div>
+      <h2>NOT WORKING PROPERLY</h2>
+      <p>Accessibility permission <b>OFF</b> hai. Jab tak aap permission ON nahi karoge, app kaam nahi karega aur aap isse use nahi kar sakte.</p>
+      <div class="note">Phone Settings → Accessibility → Downloaded Apps mein jaakar toggle ON karo, phir wapas aao.</div>
+      <button id="btnSettings">⚙ Open Accessibility Settings</button>
+      <button id="btnRecheck" class="ghost">🔄 Recheck Permission</button>
+    </div>
+  </div>
+
+  <div class="app">
+    <div class="top glass">
+      <div>
+        <div class="title">PRIME AI PREDICTOR</div>
+        <small style="color:var(--muted)">Auto Prediction Only • Permission Protected</small>
+      </div>
+      <div style="display:flex; gap:10px; align-items:center;">
+        <span id="permBadge" style="color:var(--win); font-weight:800;">PERM: ON</span>
+        <span id="timer" style="font-family:'Orbitron',sans-serif;">30s</span>
+      </div>
+    </div>
+
+    <div class="stats">
+      <div class="stat glass"><small style="color:var(--muted)">WINS</small><b id="wins" class="win">0</b></div>
+      <div class="stat glass"><small style="color:var(--muted)">LOSSES</small><b id="losses" class="loss">0</b></div>
+      <div class="stat glass"><small style="color:var(--muted)">WIN RATE</small><b id="rate" class="gold">0%</b></div>
+      <div class="stat glass"><small style="color:var(--muted)">STREAK</small><b id="streak">0</b></div>
+    </div>
+
+    <div class="stage glass">
+      <div id="ring" class="ring"><div id="pred" class="pred">BIG</div></div>
+      <div style="display:flex; flex-direction:column; gap:10px;">
+        <div class="row"><span>Confidence</span><b id="conf">65%</b></div>
+        <div class="row"><span>Strategy</span><b id="strat">Combined AI</b></div>
+        <div class="row"><span>Period</span><b id="period">1001</b></div>
+      </div>
+    </div>
+
+    <div class="controls glass">
+      <button id="toggleBtn" class="btn-go">▶ START AUTO PREDICTION</button>
+      <select id="mode">
+        <option value="combined">Combined AI</option>
+        <option value="streak">Streak Reversal</option>
+        <option value="frequency">Frequency Balance</option>
+      </select>
+      <button id="winBtn" class="btn-dark">✅ WIN</button>
+      <button id="lossBtn" class="btn-dark">❌ LOSS</button>
+      <button id="resetBtn" class="btn-dark">↺</button>
+    </div>
+
+    <div id="logs" class="logs glass">
+      <div class="row" style="color:var(--muted)">Ready for auto prediction...</div>
+    </div>
+  </div>
+
+  <script>
+    const $ = id => document.getElementById(id);
+    const API = "https://draw.ar-lottery01.com/WinGo/WinGo_30S/GetHistoryIssuePage.json";
+    let running = false, timer = 30, period = 1001, loop = null;
+    let nums = [6,2,8,9,1,7,4,8,3,5,2,9], current = { side:"BIG", conf:65, strat:"Combined AI" };
+    let stats = { wins:0, losses:0, streak:0, logs:[] };
+
+    // Permission check: bridge if present, else query/storage
+    function hasPermission() {
+      if (window.AndroidBridge && typeof window.AndroidBridge.isAccessibilityEnabled === "function") {
+        try { return Boolean(window.AndroidBridge.isAccessibilityEnabled()); } catch { return false; }
+      }
+      const p = new URLSearchParams(location.search).get("perm");
+      if (p === "on" || p === "1") localStorage.setItem("a11y_ok", "1");
+      if (p === "off" || p === "0") localStorage.setItem("a11y_ok", "0");
+      return localStorage.getItem("a11y_ok") === "1";
+    }
+
+    function syncLock() {
+      const ok = hasPermission();
+      document.body.classList.toggle("locked", !ok);
+      $("lockScreen").classList.toggle("hidden", ok);
+      if (!ok && running) stopScan();
+      return ok;
+    }
+
+    window.setAccessibilityState = (v) => { localStorage.setItem("a11y_ok", v ? "1" : "0"); syncLock(); };
+
+    $("btnSettings").onclick = () => {
+      if (window.AndroidBridge && typeof window.AndroidBridge.openAccessibilitySettings === "function") {
+        window.AndroidBridge.openAccessibilitySettings();
+      } else {
+        alert("APK wrapper mein Accessibility Settings kholo; browser test ke liye URL mein ?perm=on lagao.");
+      }
+    };
+    $("btnRecheck").onclick = () => { if (!syncLock()) document.body.classList.add("shake"), setTimeout(() => document.body.classList.remove("shake"), 400); };
+    window.addEventListener("focus", syncLock);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) syncLock(); });
+    setInterval(syncLock, 1500);
+
+    // Sound + Particles on WIN / LOSS
+    const canvas = $("fxCanvas"), ctx = canvas.getContext("2d");
+    let parts = [];
+    const resize = () => { canvas.width = innerWidth; canvas.height = innerHeight; };
+    addEventListener("resize", resize); resize();
+
+    function fx(type, msg) {
+      const b = $("banner");
+      b.textContent = msg; b.className = `banner ${type} show`;
+      clearTimeout(fx._t); fx._t = setTimeout(() => b.classList.remove("show"), 1900);
+      if (type === "loss") { document.body.classList.add("shake"); setTimeout(() => document.body.classList.remove("shake"), 420); }
+      for (let i = 0; i < (type === "win" ? 80 : 35); i++) {
+        const a = Math.random() * Math.PI * 2, sp = 2 + Math.random() * 8;
+        parts.push({ x: innerWidth/2, y: innerHeight*0.35, vx: Math.cos(a)*sp, vy: Math.sin(a)*sp - 3, life: 1, c: type==="win" ? "#00ff88" : "#ff2a55" });
+      }
+      try {
+        const ac = new (AudioContext||webkitAudioContext)(), o = ac.createOscillator(), g = ac.createGain();
+        o.type = type==="win" ? "triangle" : "sawtooth";
+        o.frequency.value = type==="win" ? 780 : 180;
+        g.gain.value = 0.08; o.connect(g).connect(ac.destination); o.start(); o.stop(ac.currentTime + 0.22);
+      } catch {}
+    }
+    (function draw() {
+      ctx.clearRect(0,0,canvas.width,canvas.height);
+      parts = parts.filter(p => p.life > 0);
+      parts.forEach(p => { p.x+=p.vx; p.y+=p.vy; p.vy+=0.22; p.life-=0.02; ctx.globalAlpha=p.life; ctx.fillStyle=p.c; ctx.fillRect(p.x,p.y,6,6); });
+      requestAnimationFrame(draw);
+    })();
+
+    // Auto prediction (no auto-bet)
+    function predict() {
+      const sides = nums.map(n => n >= 5 ? "BIG" : "SMALL");
+      let streak = 1;
+      for (let i = 1; i < sides.length; i++) { if (sides[i] === sides[0]) streak++; else break; }
+      let side = sides[0] === "BIG" ? "SMALL" : "BIG", strat = "Streak Reversal", conf = 62;
+      if ($("mode").value === "frequency") {
+        const bigs = sides.slice(0,20).filter(s => s==="BIG").length;
+        side = bigs >= 10 ? "SMALL" : "BIG"; strat = "Frequency Balance"; conf = 58 + Math.abs(bigs - 10) * 2;
+      } else if ($("mode").value === "combined") {
+        conf = Math.min(90, 58 + streak * 6);
+      }
+      current = { side, conf, strat };
+      const el = $("pred");
+      el.textContent = side; el.className = `pred ${side==="SMALL"?"small":""} pop`;
+      setTimeout(() => el.classList.remove("pop"), 300);
+      $("conf").textContent = conf + "%"; $("strat").textContent = strat;
+    }
+
+    function record(won, num) {
+      if (!syncLock()) return;
+      won ? (stats.wins++, stats.streak = Math.max(1, stats.streak + 1), fx("win", "🔥 WIN!"))
+          : (stats.losses++, stats.streak = Math.min(-1, stats.streak - 1), fx("loss", "💥 LOSS!"));
+      stats.logs.unshift({ period: period++, pred: current.side, num, won });
+      nums.unshift(num); nums = nums.slice(0,30);
+      const tot = stats.wins + stats.losses;
+      $("wins").textContent = stats.wins; $("losses").textContent = stats.losses;
+      $("rate").textContent = (tot ? Math.round(stats.wins/tot*100) : 0) + "%";
+      $("streak").textContent = stats.streak; $("period").textContent = period;
+      $("logs").innerHTML = stats.logs.slice(0,20).map(r => `<div class="row"><span>#${r.period} • ${r.pred} (Num ${r.num})</span><b class="${r.won?"win":"loss"}">${r.won?"WIN":"LOSS"}</b></div>`).join("");
+      predict();
+    }
+
+    function stopScan() {
+      running = false; clearInterval(loop);
+      $("ring").classList.remove("scan");
+      $("toggleBtn").textContent = "▶ START AUTO PREDICTION";
+      $("toggleBtn").className = "btn-go";
+    }
+
+    $("toggleBtn").onclick = async () => {
+      if (!syncLock()) return;
+      if (running) return stopScan();
+      running = true; $("ring").classList.add("scan");
+      $("toggleBtn").textContent = "⏹ STOP"; $("toggleBtn").className = "btn-stop";
+      try { const j = await (await fetch(API,{cache:"no-store"})).json(); if (j?.data?.list?.length) nums = j.data.list.slice(0,30).map(x=>Number(x.number||0)); } catch {}
+      predict();
+      loop = setInterval(() => {
+        if (!syncLock()) return;
+        timer--; $("timer").textContent = timer + "s";
+        if (timer <= 0) { timer = 30; const n = Math.floor(Math.random()*10); record((n>=5?"BIG":"SMALL")===current.side, n); }
+      }, 1000);
+    };
+
+    $("mode").onchange = predict;
+    $("winBtn").onclick = () => record(true, current.side==="BIG"?8:2);
+    $("lossBtn").onclick = () => record(false, current.side==="BIG"?1:9);
+    $("resetBtn").onclick = () => { stats={wins:0,losses:0,streak:0,logs:[]}; $("wins").textContent=$("losses").textContent=$("streak").textContent=0; $("rate").textContent="0%"; $("logs").innerHTML=""; };
+
+    syncLock(); predict();
+  </script>
+</body>
+</html>
